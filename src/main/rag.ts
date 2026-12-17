@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir, stat } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import type { DocumentSummary, IngestResult, RagChunkResult } from '@shared/types'
 import { embedTexts } from './foundry'
+import { conversationExists } from './db'
 
 const ALLOWED_EXTENSIONS = new Set(['.txt', '.md', '.pdf', '.docx'])
 const MAX_FILE_BYTES = 25 * 1024 * 1024 // 25 MB
@@ -172,12 +173,16 @@ async function persist(): Promise<void> {
 async function extractText(filePath: string): Promise<string> {
   const ext = extname(filePath).toLowerCase()
   if (!ALLOWED_EXTENSIONS.has(ext)) {
-    throw new Error(`Unsupported file type "${ext}". Supported: ${[...ALLOWED_EXTENSIONS].join(', ')}`)
+    throw new Error(
+      `Unsupported file type "${ext}". Supported: ${[...ALLOWED_EXTENSIONS].join(', ')}`
+    )
   }
 
   const fileStat = await stat(filePath)
   if (fileStat.size > MAX_FILE_BYTES) {
-    throw new Error(`File is too large (${Math.round(fileStat.size / 1024 / 1024)} MB). Limit is 25 MB.`)
+    throw new Error(
+      `File is too large (${Math.round(fileStat.size / 1024 / 1024)} MB). Limit is 25 MB.`
+    )
   }
 
   if (ext === '.txt' || ext === '.md') {
@@ -245,6 +250,16 @@ export async function ingestFile(
   }
 
   const embeddings = await embedTexts(embedModelId, chunks)
+
+  // The embedding call above can take a long time (large file, slow model),
+  // during which the user may have deleted this conversation. Discard the
+  // (now-orphaned) result rather than writing it back into the store, which
+  // would otherwise silently resurrect a conversation's document data after
+  // deletion, defeating history:deleteConversation's cleanup.
+  if (!conversationExists(conversationId)) {
+    throw new Error('The conversation was deleted while this document was being processed.')
+  }
+
   const documentId = randomUUID()
   const documentName = filePath.split(/[\\/]/).pop() ?? filePath
 
@@ -279,8 +294,38 @@ export async function listDocuments(conversationId: string): Promise<DocumentSum
 export async function removeDocument(conversationId: string, documentId: string): Promise<void> {
   await ensureLoaded()
   const docs = store.get(conversationId) ?? []
-  store.set(conversationId, docs.filter((d) => d.documentId !== documentId))
+  store.set(
+    conversationId,
+    docs.filter((d) => d.documentId !== documentId)
+  )
   await persist()
+}
+
+/** Removes every ingested document for a conversation. Called when the conversation itself
+ *  is deleted, so its RAG data doesn't linger forever as dead weight in rag-store.json. */
+export async function removeAllDocumentsForConversation(conversationId: string): Promise<void> {
+  await ensureLoaded()
+  if (!store.has(conversationId)) return
+  store.delete(conversationId)
+  await persist()
+}
+
+/** One-time startup reconciliation: removes any RAG documents left behind for conversations
+ *  that no longer exist in the conversation history database. This covers documents that were
+ *  already orphaned before removeAllDocumentsForConversation existed, plus any that slipped
+ *  through despite it (e.g. the app was killed between the SQL delete and the RAG persist). */
+export async function pruneOrphanedDocuments(
+  validConversationIds: ReadonlySet<string>
+): Promise<void> {
+  await ensureLoaded()
+  let changed = false
+  for (const conversationId of store.keys()) {
+    if (!validConversationIds.has(conversationId)) {
+      store.delete(conversationId)
+      changed = true
+    }
+  }
+  if (changed) await persist()
 }
 
 /** Embeds the query and returns the top-k most similar chunks across all documents in the conversation. */
@@ -310,9 +355,7 @@ export async function retrieve(
   // or, for short documents, miss content the model actually needs. Detect that
   // case and just hand over every chunk (bounded by a generous cap) instead of
   // relying on similarity ranking.
-  const wantsWholeDocument = /\b(summar|overview|tl;?dr|main points|key points|gist)\b/i.test(
-    query
-  )
+  const wantsWholeDocument = /\b(summar|overview|tl;?dr|main points|key points|gist)\b/i.test(query)
   const WHOLE_DOC_CHUNK_CAP = 12
   if (wantsWholeDocument || allChunks.length <= topK) {
     return allChunks.slice(0, WHOLE_DOC_CHUNK_CAP).map((c) => ({

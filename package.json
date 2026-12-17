@@ -1,10 +1,10 @@
 {
   "name": "foundry-local-explorer",
   "version": "1.0.0",
-  "description": "An Electron application with React and TypeScript",
+  "description": "A desktop GUI for Microsoft Foundry Local — browse the model catalog, chat, generate embeddings, and transcribe audio using local AI models.",
   "main": "./out/main/index.js",
-  "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "author": "Foundry Local Explorer contributors",
+  "homepage": "https://github.com/KateiRen/Foundry-Local-Explorer",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -14,7 +14,7 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "patch-package && electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
@@ -24,9 +24,11 @@
     "@electron-toolkit/utils": "^4.0.0",
     "better-sqlite3": "^12.11.1",
     "foundry-local-sdk": "^1.2.3",
-    "foundry-local-sdk-winml": "^1.2.3",
     "mammoth": "^1.12.0",
     "pdf-parse": "^2.4.5"
+  },
+  "optionalDependencies": {
+    "foundry-local-sdk-winml": "^1.2.3"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.0",
@@ -44,11 +46,12 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
+    "patch-package": "^8.0.1",
     "prettier": "^3.7.4",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "typescript": "^5.9.3",
-    "vite": "^7.2.6"
+    "vite": "^7.3.8"
   },
   "allowScripts": {
     "better-sqlite3@12.11.1": true,

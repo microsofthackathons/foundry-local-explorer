@@ -245,48 +245,55 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     }
   })
 
-  ipcMain.handle('audio:transcribeFromBuffer', async (_event, request: TranscribeFromBufferRequest) => {
-    const { requestId, modelId, fileName, audioBytes } = request
-    if (!audioBytes || audioBytes.length === 0) {
-      throw new Error('Recorded microphone input was empty. Please record again.')
-    }
+  ipcMain.handle(
+    'audio:transcribeFromBuffer',
+    async (_event, request: TranscribeFromBufferRequest) => {
+      const { requestId, modelId, fileName, audioBytes } = request
+      if (!audioBytes || audioBytes.length === 0) {
+        throw new Error('Recorded microphone input was empty. Please record again.')
+      }
 
-    const tempName = `Foundry Local Explorer-mic-${requestId}-${safeAudioFileName(fileName)}`
-    const tempFilePath = path.join(os.tmpdir(), tempName)
+      const tempName = `Foundry Local Explorer-mic-${requestId}-${safeAudioFileName(fileName)}`
+      const tempFilePath = path.join(os.tmpdir(), tempName)
 
-    await fs.writeFile(tempFilePath, Buffer.from(audioBytes))
+      await fs.writeFile(tempFilePath, Buffer.from(audioBytes))
 
-    const controller = new AbortController()
-    activeTranscriptions.set(requestId, controller)
-    try {
-      const full = await foundry.transcribeAudio(
-        modelId,
-        tempFilePath,
-        (delta) => {
-          const payload: TranscribeChunkEvent = { requestId, delta, done: false }
-          send('audio:chunk', payload)
-        },
-        controller.signal
-      )
-      send('audio:chunk', {
-        requestId,
-        done: true,
-        stopped: controller.signal.aborted
-      } satisfies TranscribeChunkEvent)
-      return { ok: true, text: full }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      send('audio:chunk', { requestId, done: true, error: message } satisfies TranscribeChunkEvent)
-      throw error
-    } finally {
-      activeTranscriptions.delete(requestId)
+      const controller = new AbortController()
+      activeTranscriptions.set(requestId, controller)
       try {
-        await fs.rm(tempFilePath, { force: true })
-      } catch {
-        // Ignore temp cleanup errors.
+        const full = await foundry.transcribeAudio(
+          modelId,
+          tempFilePath,
+          (delta) => {
+            const payload: TranscribeChunkEvent = { requestId, delta, done: false }
+            send('audio:chunk', payload)
+          },
+          controller.signal
+        )
+        send('audio:chunk', {
+          requestId,
+          done: true,
+          stopped: controller.signal.aborted
+        } satisfies TranscribeChunkEvent)
+        return { ok: true, text: full }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        send('audio:chunk', {
+          requestId,
+          done: true,
+          error: message
+        } satisfies TranscribeChunkEvent)
+        throw error
+      } finally {
+        activeTranscriptions.delete(requestId)
+        try {
+          await fs.rm(tempFilePath, { force: true })
+        } catch {
+          // Ignore temp cleanup errors.
+        }
       }
     }
-  })
+  )
 
   ipcMain.handle('audio:stop', (_event, requestId: string) => {
     activeTranscriptions.get(requestId)?.abort()
@@ -304,9 +311,13 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('history:renameConversation', (_event, conversationId: string, title: string) =>
     db.renameConversation(conversationId, title)
   )
-  ipcMain.handle('history:deleteConversation', (_event, conversationId: string) =>
+  ipcMain.handle('history:deleteConversation', async (_event, conversationId: string) => {
     db.deleteConversation(conversationId)
-  )
+    // Also clean up any documents ingested for this conversation's RAG context,
+    // which live in a separate store (rag-store.json) not covered by the SQL
+    // delete above.
+    await rag.removeAllDocumentsForConversation(conversationId)
+  })
 
   // --- RAG documents ---
   ipcMain.handle(
@@ -320,4 +331,13 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('rag:removeDocument', (_event, conversationId: string, documentId: string) =>
     rag.removeDocument(conversationId, documentId)
   )
+
+  // One-time startup reconciliation: clears out any RAG documents left behind
+  // for conversations that no longer exist (e.g. from before
+  // removeAllDocumentsForConversation existed, or from a delete that was
+  // interrupted mid-flight before this app last quit).
+  const validConversationIds = new Set(db.listConversations().map((c) => c.id))
+  rag.pruneOrphanedDocuments(validConversationIds).catch((error) => {
+    console.error('Failed to prune orphaned RAG documents on startup:', error)
+  })
 }
