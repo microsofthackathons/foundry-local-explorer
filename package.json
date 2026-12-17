@@ -51,11 +51,11 @@
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "typescript": "^5.9.3",
-    "vite": "^7.2.6"
+    "vite": "^7.3.8"
   },
   "allowScripts": {
     "better-sqlite3@12.11.1": true,
-    "electron@39.8.10": true,
+    "electron@44.5.1": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.25.12": true,
     "esbuild@0.28.1": true,
