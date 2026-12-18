@@ -42,7 +42,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "@vitest/coverage-v8": "^4.1.11",
-    "electron": "^39.2.6",
+    "electron": "^44.5.1",
     "electron-builder": "^26.0.12",
     "electron-builder-squirrel-windows": "^26.15.3",
     "electron-vite": "^5.0.0",
@@ -60,7 +60,7 @@
   },
   "allowScripts": {
     "better-sqlite3@12.11.1": true,
-    "electron@39.8.10": true,
+    "electron@44.5.1": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.25.12": true,
     "esbuild@0.28.1": true,
