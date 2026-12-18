@@ -42,7 +42,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "@vitest/coverage-v8": "^4.1.11",
-    "electron": "^44.5.1",
+    "electron": "^44.13.3",
     "electron-builder": "^26.0.12",
     "electron-builder-squirrel-windows": "^26.15.3",
     "electron-vite": "^5.0.0",
