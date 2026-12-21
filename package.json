@@ -27,7 +27,7 @@
     "@electron-toolkit/utils": "^4.0.0",
     "better-sqlite3": "^12.11.1",
     "foundry-local-sdk": "^1.2.3",
-    "mammoth": "^1.12.0",
+    "mammoth": "^1.12.3",
     "pdf-parse": "^2.4.5"
   },
   "optionalDependencies": {
